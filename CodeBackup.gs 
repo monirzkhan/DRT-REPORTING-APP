@@ -1,0 +1,958 @@
+/**
+ * DRT Field Visit & Customer Report Automation (Complete v3)
+ * Dhiofur Rahman Travels (Dhaka Branch & Chattogram Branch)
+ *
+ * Includes:
+ * - Web App Form handler (doGet) & Discord Bot API endpoint (doPost)
+ * - Individual Employee Email OTP verification (10-min expiry)
+ * - Visiting Card upload to branch-specific Google Drive folders
+ * - Objective 0-10 Lead Score calculation + WhatsApp Group bonus
+ * - Clickable GPS Location HYPERLINK + Public IP logging
+ * - Branch-specific Discord `/verify-visit` approval & auto-timestamping
+ * - Instant Discord Webhook & Director HTML Email notifications
+ * - Discord `/report` command support & Clean Dashboard Chart generator
+ */
+
+const CONFIG = {
+  SPREADSHEET_ID: '1Bj6p-U7fk5Y8wCu1BicwaQxCVgpot6lMbldgV_MqwrY',
+  DHAKA_FOLDER_ID: '1wYR5yWdeVAeeCQ-CGuaGg8SUM6dUGgmE',
+  CHATTOGRAM_FOLDER_ID: '1Wko3lgxVl8v5o0ehR2fkAM9N_qzYuWUj',
+  TIMEZONE: 'Asia/Dhaka',
+
+  // Director Email for instant submission & verification alerts
+  DIRECTOR_EMAIL: 'mmonirz.dev@gmail.com',
+  BOT_API_SECRET: 'your_bot_api_secret_2026_@_5545646!',
+
+  // Discord Webhook URLs:
+  // 1. #verify-visit under Manager category in DRT-Avengers-DHK server
+  DISCORD_WEBHOOK_VERIFY_DHK: 'https://discord.com/api/webhooks/1577413844181979226/HO8vyZQ9gCJlH-XKwGZUwfRbqHpOQ9NDHNZy-Uv4E4fqcNJcY-57eZou0I3eh-Jjmjpz',
+  
+  // 2. #verify-visit under Assistant Manager category in Avengers-DRT-CTG server
+  DISCORD_WEBHOOK_VERIFY_CTG: 'https://discord.com/api/webhooks/1578402008115712073/PQXO4tlmAWvFMw74iIBh-6xi1eeurZi6AmNMN6A5Hladl_MlSY8n3KIyTC0VeQfyNsfe',
+
+  // 3. #report_updates channel (receives all new visit notifications + verification updates)
+  DISCORD_WEBHOOK_REPORT_UPDATES: 'https://discord.com/api/webhooks/1577413427608162356/cpcqDZpWE5dEkNMhJE63hXMux3P8IIXx0i5IRpKzHjzS6KDI5WX_8NvhdH3efXUVPmNU',
+  
+  // 4. #business_updates / Director channel (receives verified business updates)
+  DISCORD_WEBHOOK_DIRECTOR: 'https://discord.com/api/webhooks/1577626280679964704/n0rCC-XvdIAGLNaUmdXkS0XcVR8izhYbwN1_w9kjfiKTYKzBTorjDNjPktw4nYoJqEiL'
+};
+
+/**
+ * Serves the Field Visit Submission Web App.
+ */
+function doGet() {
+  return HtmlService.createTemplateFromFile('VisitForm')
+    .evaluate()
+    .setTitle('DRT Field Visit Report | Dhiofur Rahman Travels')
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+}
+
+/**
+ * HTTP POST API for the Discord Bot (/verify-visit and /report slash commands).
+ */
+function doPost(e) {
+  try {
+    const rawContents = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
+    const body = JSON.parse(rawContents);
+
+    if (body.secret !== CONFIG.BOT_API_SECRET) {
+      return jsonResponse({ success: false, error: 'Unauthorized: Invalid API secret.' });
+    }
+
+    if (body.action === 'verifyVisit') {
+      const result = verifyVisitByCommand(body);
+      return jsonResponse(result);
+    }
+
+    if (body.action === 'getDashboardReport') {
+      const result = getDashboardSummaryReport(body.branch || 'ALL');
+      return jsonResponse(result);
+    }
+
+    return jsonResponse({ success: false, error: 'Unknown action.' });
+  } catch (err) {
+    return jsonResponse({ success: false, error: err.message });
+  }
+}
+
+/**
+ * Helper to return clean JSON responses from doPost.
+ */
+function jsonResponse(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+/**
+ * Ensures the "Submission Location / IP" header exists on Visit Log,
+ * cleans up header data validations, and returns 1-based column indices by header name.
+ */
+function getVisitLogColumnMap(logSheet) {
+  const lastCol = Math.max(logSheet.getLastColumn(), 23);
+  const headers = logSheet.getRange(1, 1, 1, lastCol).getValues()[0].map(h => String(h).trim().toLowerCase());
+
+  const findCol = (keywords, fallbackIndex) => {
+    const idx = headers.findIndex(h => keywords.some(k => h.includes(k)));
+    return idx !== -1 ? idx + 1 : fallbackIndex;
+  };
+
+  let locationCol = findCol(['location', 'gps', 'submitter ip'], -1);
+  if (locationCol === -1) {
+    locationCol = logSheet.getLastColumn() + 1;
+    logSheet.getRange(1, locationCol).setValue('Submission Location / IP').setFontWeight('bold');
+  }
+
+  const cols = {
+    visitId: findCol(['visit id'], 1),
+    submissionDate: findCol(['submission date'], 2),
+    branch: findCol(['branch'], 3),
+    employeeName: findCol(['employee name', 'executive'], 4),
+    customerCompany: findCol(['customer', 'company'], 5),
+    contactPerson: findCol(['contact person'], 6),
+    position: findCol(['position', 'designation'], 7),
+    address: findCol(['address'], 8),
+    phone: findCol(['phone'], 9),
+    visitingCard: findCol(['visiting card'], 10),
+    visitType: findCol(['visit type'], 11),
+    leadStatus: findCol(['lead status'], 12),
+    documents: findCol(['documents', 'readiness'], 13),
+    leadScore: findCol(['lead score'], 14),
+    dealValue: findCol(['deal value', 'monthly deal'], 15),
+    mouPotential: findCol(['mou potential'], 16),
+    notes: findCol(['visit notes', 'notes'], 17),
+    otpVerified: findCol(['otp'], 18),
+    verificationStatus: findCol(['verification status'], 19),
+    verifiedBy: findCol(['verified by'], 20),
+    verificationDate: findCol(['verification date'], 21),
+    managerRemarks: findCol(['manager remarks', 'remarks'], 22),
+    requiredApprover: findCol(['required approver'], 23),
+    locationIp: locationCol
+  };
+
+  try {
+    logSheet.getRange(1, cols.leadScore).clearDataValidations();
+    logSheet.getRange(1, cols.dealValue).clearDataValidations();
+
+    const maxRows = Math.max(logSheet.getMaxRows(), 2);
+    if (maxRows >= 2) {
+      const scoreRule = SpreadsheetApp.newDataValidation()
+        .requireNumberBetween(0, 10)
+        .setAllowInvalid(true)
+        .build();
+      const dealRule = SpreadsheetApp.newDataValidation()
+        .requireNumberGreaterThanOrEqualTo(0)
+        .setAllowInvalid(true)
+        .build();
+      logSheet.getRange(2, cols.leadScore, maxRows - 1, 1).setDataValidation(scoreRule);
+      logSheet.getRange(2, cols.dealValue, maxRows - 1, 1).setDataValidation(dealRule);
+    }
+  } catch (valErr) {
+    // Ignore validation restrictions
+  }
+
+  return cols;
+}
+
+/**
+ * Returns branch-wise employee lists and dropdown options from the Sheet.
+ */
+function getFormConfigData() {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const empSheet = ss.getSheetByName('Employee Lists');
+  const listSheet = ss.getSheetByName('Lists');
+
+  let dhakaEmployees = [];
+  let chattogramEmployees = [];
+
+  if (empSheet) {
+    const empLastRow = Math.max(empSheet.getLastRow(), 2);
+    const empLastCol = Math.max(empSheet.getLastColumn(), 4);
+    const headers = empSheet.getRange(1, 1, 1, empLastCol).getValues()[0].map(h => String(h).trim().toLowerCase());
+    const empData = empSheet.getRange(2, 1, empLastRow - 1, empLastCol).getValues();
+
+    let dhakaCol = headers.findIndex(h => h.includes('dhaka') && !h.includes('email'));
+    let ctgCol = headers.findIndex(h => (h.includes('chattogram') || h.includes('chittagong')) && !h.includes('email'));
+    if (dhakaCol === -1) dhakaCol = 0;
+    if (ctgCol === -1) ctgCol = 2;
+
+    dhakaEmployees = empData.map(r => String(r[dhakaCol] || '').trim()).filter(Boolean);
+    chattogramEmployees = empData.map(r => String(r[ctgCol] || '').trim()).filter(Boolean);
+  }
+
+  let visitTypes = [];
+  let leadStatuses = [];
+  let mouPotentials = [];
+
+  if (listSheet) {
+    const listLastRow = Math.max(listSheet.getLastRow(), 2);
+    const listLastCol = Math.max(listSheet.getLastColumn(), 6);
+    const listData = listSheet.getRange(2, 1, listLastRow - 1, listLastCol).getValues();
+
+    visitTypes = listData.map(r => String(r[3] || '').trim()).filter(Boolean);
+    leadStatuses = listData.map(r => String(r[4] || '').trim()).filter(Boolean);
+    mouPotentials = listData.map(r => String(r[5] || '').trim()).filter(Boolean);
+  }
+
+  return {
+    employees: {
+      'Dhaka Branch': dhakaEmployees,
+      'Chattogram Branch': chattogramEmployees
+    },
+    visitTypes: visitTypes.length ? visitTypes : ['B2B', 'B2Corporate', 'B2C'],
+    leadStatuses: leadStatuses.length ? leadStatuses : ['Interested', 'Follow-up', 'MOU Signed', 'Pitch', 'Cold'],
+    mouPotentials: mouPotentials.length ? mouPotentials : ['Already Signed', 'High (75%+)', 'Medium (40-74%)', 'Low (<40%)']
+  };
+}
+
+/**
+ * Looks up the registered email for a specific (Branch, Employee Name) in Employee Lists.
+ */
+function lookupEmployeeEmail(branch, employeeName) {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const empSheet = ss.getSheetByName('Employee Lists');
+  if (!empSheet) return '';
+
+  const lastRow = Math.max(empSheet.getLastRow(), 2);
+  const lastCol = Math.max(empSheet.getLastColumn(), 4);
+  const headers = empSheet.getRange(1, 1, 1, lastCol).getValues()[0].map(h => String(h).trim().toLowerCase());
+  const data = empSheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+
+  const isDhaka = String(branch).toLowerCase().includes('dhaka');
+  let nameCol = headers.findIndex(h => (isDhaka ? h.includes('dhaka') : (h.includes('chattogram') || h.includes('chittagong'))) && !h.includes('email'));
+  let emailCol = headers.findIndex(h => (isDhaka ? h.includes('dhaka') : (h.includes('chattogram') || h.includes('chittagong'))) && h.includes('email'));
+
+  if (nameCol === -1) nameCol = isDhaka ? 0 : 2;
+  if (emailCol === -1) emailCol = isDhaka ? 1 : 3;
+
+  for (let i = 0; i < data.length; i++) {
+    if (String(data[i][nameCol] || '').trim().toLowerCase() === String(employeeName).trim().toLowerCase()) {
+      return String(data[i][emailCol] || '').trim();
+    }
+  }
+  return '';
+}
+
+/**
+ * Generates and emails a 6-digit OTP to the selected employee's registered email.
+ */
+function sendEmployeeOtp(branch, employeeName) {
+  if (!branch || !employeeName) {
+    throw new Error('Please select both Branch and Employee Name first.');
+  }
+
+  const email = lookupEmployeeEmail(branch, employeeName);
+  if (!email || !email.includes('@')) {
+    throw new Error(`No registered email found for ${employeeName} (${branch}). Ask Admin to add it in the Employee Lists tab.`);
+  }
+
+  const otp = String(Math.floor(100000 + Math.random() * 900000));
+  const cacheKey = `OTP_${branch}_${employeeName}`.replace(/\s+/g, '_').toUpperCase();
+  CacheService.getScriptCache().put(cacheKey, otp, 600);
+
+  const subject = `[DRT Field Visit] Your Verification OTP: ${otp}`;
+  const htmlBody = `
+    <div style="font-family:Arial,sans-serif;max-width:480px;margin:auto;border:1px solid #e4e4e7;border-radius:10px;overflow:hidden;">
+      <div style="background:#0b0f19;color:#d4af37;padding:14px 20px;border-bottom:3px solid #d4af37;">
+        <h2 style="margin:0;font-size:18px;">Dhiofur Rahman Travels</h2>
+      </div>
+      <div style="padding:20px;color:#09090b;">
+        <p style="margin-top:0;">Hello <strong>${employeeName}</strong> (${branch}),</p>
+        <p>Use the following One-Time Password (OTP) to verify your identity and submit your field visit report:</p>
+        <div style="font-size:28px;font-weight:bold;letter-spacing:6px;color:#d4af37;background:#0b0f19;padding:12px 18px;border-radius:8px;text-align:center;margin:16px 0;border:1px solid #d4af37;">
+          ${otp}
+        </div>
+        <p style="font-size:12px;color:#52525b;margin-bottom:0;">This OTP expires in 10 minutes. Do not share it with anyone.</p>
+      </div>
+    </div>
+  `;
+
+  MailApp.sendEmail({ to: email, subject: subject, htmlBody: htmlBody });
+
+  const parts = email.split('@');
+  const masked = parts[0].slice(0, 2) + '***@' + parts[1];
+  return { success: true, maskedEmail: masked };
+}
+
+/**
+ * Calculates objective Lead Score (0 to 10 points).
+ */
+function calculateLeadScore(leadStatus, docsArray) {
+  const statusPointsMap = {
+    'MOU Signed': 4,
+    'Interested': 3,
+    'Follow-up': 2,
+    'Pitch': 1,
+    'Cold': 0
+  };
+  let score = statusPointsMap[String(leadStatus || '').trim()] || 0;
+
+  const docs = Array.isArray(docsArray) ? docsArray : [];
+  if (docs.includes('WhatsApp Group Added')) score += 2;
+  if (docs.includes('Trade License')) score += 2;
+  if (docs.includes('TIN / BIN')) score += 2;
+  if (docs.includes('Company Profile / Experience')) score += 1;
+  if (docs.includes('Authorized Signatory')) score += 1;
+
+  return Number(Math.min(10, Math.max(0, score)));
+}
+
+/**
+ * Handles form submission from VisitForm.html.
+ */
+function submitVisitReport(payload) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+
+  try {
+    const cacheKey = `OTP_${payload.branch}_${payload.employeeName}`.replace(/\s+/g, '_').toUpperCase();
+    const expectedOtp = CacheService.getScriptCache().get(cacheKey);
+    const enteredOtp = String(payload.otp || '').trim();
+
+    if (!enteredOtp || enteredOtp.length !== 6) {
+      throw new Error('Please enter the 6-digit OTP sent to your registered email.');
+    }
+    if (!expectedOtp) {
+      throw new Error('OTP has expired or was not requested. Please click "Send OTP to Email" and try again.');
+    }
+    if (enteredOtp !== String(expectedOtp).trim()) {
+      throw new Error('Wrong OTP entered! Please check your email and enter the exact 6-digit code.');
+    }
+
+    const cleanPhone = String(payload.phone || '').replace(/\D/g, '');
+    if (!/^01[3-9]\d{8}$/.test(cleanPhone)) {
+      throw new Error('Invalid Bangladeshi mobile number. Enter an 11-digit number starting with 013–019.');
+    }
+
+    CacheService.getScriptCache().remove(cacheKey);
+
+    const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+    const logSheet = ss.getSheetByName('Visit Log');
+    const cols = getVisitLogColumnMap(logSheet);
+    const now = new Date();
+    const timestamp = Utilities.formatDate(now, CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm');
+    const visitId = generateNextVisitId(logSheet, now);
+
+    let cardUrl = 'No file attached';
+    if (payload.fileData && payload.fileName) {
+      const folderId = payload.branch === 'Dhaka Branch'
+        ? CONFIG.DHAKA_FOLDER_ID
+        : CONFIG.CHATTOGRAM_FOLDER_ID;
+      const folder = DriveApp.getFolderById(folderId);
+
+      const cleanBase64 = payload.fileData.split(',')[1] || payload.fileData;
+      const decoded = Utilities.base64Decode(cleanBase64);
+      const ext = payload.fileName.includes('.') ? payload.fileName.split('.').pop() : 'jpg';
+      const safeEmp = (payload.employeeName || 'Staff').replace(/[^a-zA-Z0-9]/g, '_');
+      const safeCust = (payload.customerCompany || 'Customer').replace(/[^a-zA-Z0-9]/g, '_');
+      const savedName = `${visitId}_${safeEmp}_${safeCust}.${ext}`;
+
+      const blob = Utilities.newBlob(decoded, payload.mimeType || 'image/jpeg', savedName);
+      const file = folder.createFile(blob);
+      file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+      cardUrl = file.getUrl();
+    }
+
+    const docsList = Array.isArray(payload.documents) ? payload.documents.slice() : [];
+    if (payload.whatsappAdded && !docsList.includes('WhatsApp Group Added')) {
+      docsList.unshift('WhatsApp Group Added');
+    }
+
+    const leadScore = calculateLeadScore(payload.leadStatus, docsList);
+    const dealValue = Number(payload.dealValue) || 0;
+    const requiredApprover = payload.branch === 'Dhaka Branch' ? 'Marketing Manager' : 'Assistant Manager';
+
+    const gpsLink = String(payload.gpsLink || '').trim();
+    const locationName = String(payload.locationName || '').trim();
+    const submitterIp = String(payload.submitterIp || '').trim();
+    const locationDisplay = locationName
+      ? `${locationName}${submitterIp ? ' (IP: ' + submitterIp + ')' : ''}`
+      : (submitterIp ? `IP: ${submitterIp}` : 'View Map');
+
+    const locationAlertText = gpsLink
+      ? `[${locationDisplay}](${gpsLink})`
+      : String(payload.locationIp || locationDisplay);
+
+    const totalCols = Math.max(logSheet.getLastColumn(), cols.locationIp, 24);
+    const rowValues = new Array(totalCols).fill('');
+
+    rowValues[cols.visitId - 1] = visitId;
+    rowValues[cols.submissionDate - 1] = timestamp;
+    rowValues[cols.branch - 1] = payload.branch;
+    rowValues[cols.employeeName - 1] = payload.employeeName;
+    rowValues[cols.customerCompany - 1] = payload.customerCompany;
+    rowValues[cols.contactPerson - 1] = payload.contactPerson;
+    rowValues[cols.position - 1] = payload.position;
+    rowValues[cols.address - 1] = payload.address;
+    rowValues[cols.phone - 1] = cleanPhone;
+    rowValues[cols.visitingCard - 1] = cardUrl;
+    rowValues[cols.visitType - 1] = payload.visitType || 'B2B';
+    rowValues[cols.leadStatus - 1] = payload.leadStatus || 'Interested';
+    rowValues[cols.documents - 1] = docsList.join(', ') || 'None';
+    rowValues[cols.leadScore - 1] = Number(leadScore);
+    rowValues[cols.dealValue - 1] = Number(dealValue);
+    rowValues[cols.mouPotential - 1] = payload.mouPotential || 'Medium (40-74%)';
+    rowValues[cols.notes - 1] = payload.notes || '';
+    rowValues[cols.otpVerified - 1] = 'Yes';
+    rowValues[cols.verificationStatus - 1] = 'Pending Verification';
+    rowValues[cols.verifiedBy - 1] = '';
+    rowValues[cols.verificationDate - 1] = '';
+    rowValues[cols.managerRemarks - 1] = '';
+    rowValues[cols.requiredApprover - 1] = requiredApprover;
+    rowValues[cols.locationIp - 1] = locationDisplay;
+
+    const targetRow = logSheet.getLastRow() + 1;
+    logSheet.getRange(targetRow, 1, 1, totalCols).setValues([rowValues]);
+    logSheet.getRange(targetRow, cols.phone).setNumberFormat('@');
+    logSheet.getRange(targetRow, cols.leadScore).setNumberFormat('0');
+    logSheet.getRange(targetRow, cols.dealValue).setNumberFormat('#,##0');
+
+    if (gpsLink) {
+      const safeUrl = gpsLink.replace(/"/g, '');
+      const safeLabel = locationDisplay.replace(/"/g, "'");
+      logSheet.getRange(targetRow, cols.locationIp)
+        .setFormula(`=HYPERLINK("${safeUrl}", "${safeLabel}")`)
+        .setFontColor('#1155cc')
+        .setFontLine('underline');
+    }
+
+    const alertData = {
+      visitId: visitId,
+      timestamp: timestamp,
+      branch: payload.branch,
+      employeeName: payload.employeeName,
+      customerCompany: payload.customerCompany,
+      contactPerson: payload.contactPerson,
+      position: payload.position,
+      address: payload.address,
+      phone: cleanPhone,
+      visitType: payload.visitType,
+      leadStatus: payload.leadStatus,
+      documents: docsList.join(', ') || 'None',
+      leadScore: leadScore,
+      dealValue: dealValue,
+      mouPotential: payload.mouPotential,
+      notes: payload.notes,
+      cardUrl: cardUrl,
+      locationIp: locationAlertText,
+      locationHtml: gpsLink ? `<a href="${gpsLink}">${locationDisplay}</a>` : locationDisplay,
+      requiredApprover: requiredApprover,
+      sheetUrl: ss.getUrl()
+    };
+
+    sendNewVisitDiscordAlert(alertData);
+    sendDirectorEmailAlert('NEW_SUBMISSION', alertData);
+
+    return {
+      success: true,
+      visitId: visitId,
+      leadScore: leadScore,
+      requiredApprover: requiredApprover,
+      cardUrl: cardUrl,
+      timestamp: timestamp
+    };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/**
+ * Verifies a visit via Discord /verify-visit command.
+ */
+function verifyVisitByCommand(body) {
+  const visitId = String(body.visit_id || '').trim().toUpperCase();
+  const status = String(body.status || 'Verified').trim();
+  const verifiedBy = String(body.verified_by || '').trim();
+  const notes = String(body.notes || '').trim();
+  const approverRole = String(body.approver_role || '').trim();
+
+  if (!visitId) return { success: false, error: 'visit_id is required.' };
+
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const logSheet = ss.getSheetByName('Visit Log');
+  const cols = getVisitLogColumnMap(logSheet);
+  const lastRow = logSheet.getLastRow();
+  if (lastRow < 2) return { success: false, error: `Visit ID ${visitId} not found.` };
+
+  const totalCols = Math.max(logSheet.getLastColumn(), cols.locationIp, 24);
+  const data = logSheet.getRange(2, 1, lastRow - 1, totalCols).getValues();
+  let targetRow = -1;
+  let rowValues = null;
+
+  for (let i = 0; i < data.length; i++) {
+    if (String(data[i][cols.visitId - 1]).trim().toUpperCase() === visitId) {
+      targetRow = i + 2;
+      rowValues = data[i];
+      break;
+    }
+  }
+
+  if (targetRow === -1) {
+    return { success: false, error: `Visit ID ${visitId} not found in Visit Log.` };
+  }
+
+  const branch = String(rowValues[cols.branch - 1]).trim();
+  const expectedRole = branch === 'Dhaka Branch' ? 'Marketing Manager' : 'Assistant Manager';
+
+  if (approverRole && approverRole !== expectedRole) {
+    return {
+      success: false,
+      error: `Authority mismatch: ${branch} visits must be approved by ${expectedRole} (you selected ${approverRole}).`
+    };
+  }
+
+  const nowStr = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm');
+  const verifierRoleValue = expectedRole;
+  const verifierDisplayLabel = verifiedBy ? `${expectedRole} (${verifiedBy})` : expectedRole;
+  const formattedRemarks = verifiedBy
+    ? `[By ${verifiedBy}] ${notes || 'Verified via Discord'}`
+    : (notes || 'Verified via Discord');
+
+  logSheet.getRange(targetRow, cols.verificationStatus).setValue(status);
+  logSheet.getRange(targetRow, cols.verifiedBy).setValue(verifierRoleValue);
+  logSheet.getRange(targetRow, cols.verificationDate).setValue(nowStr);
+  logSheet.getRange(targetRow, cols.managerRemarks).setValue(formattedRemarks);
+
+  const alertData = {
+    visitId: visitId,
+    branch: branch,
+    employeeName: rowValues[cols.employeeName - 1],
+    customerCompany: rowValues[cols.customerCompany - 1],
+    contactPerson: rowValues[cols.contactPerson - 1],
+    leadScore: rowValues[cols.leadScore - 1],
+    dealValue: rowValues[cols.dealValue - 1],
+    mouPotential: rowValues[cols.mouPotential - 1],
+    cardUrl: rowValues[cols.visitingCard - 1],
+    status: status,
+    verifiedBy: verifierDisplayLabel,
+    verificationDate: nowStr,
+    remarks: formattedRemarks,
+    locationIp: rowValues[cols.locationIp - 1] || 'N/A',
+    sheetUrl: ss.getUrl()
+  };
+
+  sendVerificationDiscordAlert(alertData);
+  sendDirectorEmailAlert('VERIFICATION', alertData);
+
+  return {
+    success: true,
+    visitId: visitId,
+    branch: branch,
+    status: status,
+    verifiedBy: verifierDisplayLabel,
+    verificationDate: nowStr
+  };
+}
+
+/**
+ * Generates sequential Visit IDs like VIS-2026-001.
+ */
+function generateNextVisitId(logSheet, dateObj) {
+  const year = Utilities.formatDate(dateObj, CONFIG.TIMEZONE, 'yyyy');
+  const lastRow = logSheet.getLastRow();
+  let maxNum = 0;
+
+  if (lastRow >= 2) {
+    const ids = logSheet.getRange(2, 1, lastRow - 1, 1).getValues().flat();
+    ids.forEach(id => {
+      const match = String(id).match(/VIS-\d{4}-(\d+)/);
+      if (match) {
+        const num = parseInt(match[1], 10);
+        if (num > maxNum) maxNum = num;
+      }
+    });
+  }
+
+  return `VIS-${year}-${String(maxNum + 1).padStart(3, '0')}`;
+}
+
+/**
+ * Installable onEdit trigger for manual verification directly inside Google Sheets.
+ */
+function onEditTrigger(e) {
+  if (!e || !e.range) return;
+  const sheet = e.range.getSheet();
+  if (sheet.getName() !== 'Visit Log') return;
+
+  const cols = getVisitLogColumnMap(sheet);
+  const row = e.range.getRow();
+  const col = e.range.getColumn();
+  if (row < 2 || col !== cols.verificationStatus) return;
+
+  const newStatus = String(e.value || '').trim();
+  if (!newStatus || newStatus === 'Pending Verification') return;
+
+  const totalCols = Math.max(sheet.getLastColumn(), cols.locationIp, 24);
+  const rowValues = sheet.getRange(row, 1, 1, totalCols).getValues()[0];
+  const branch = String(rowValues[cols.branch - 1]).trim();
+  const expectedRole = branch === 'Dhaka Branch' ? 'Marketing Manager' : 'Assistant Manager';
+
+  const nowStr = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'yyyy-MM-dd HH:mm');
+  const activeEmail = Session.getActiveUser().getEmail();
+  const existingVerifier = String(rowValues[cols.verifiedBy - 1] || '').trim();
+  const verifiedByVal = existingVerifier || expectedRole;
+
+  const existingRemarks = String(rowValues[cols.managerRemarks - 1] || '').trim();
+  const remarksVal = existingRemarks || (activeEmail ? `Updated in Sheet by ${activeEmail}` : `Updated in Sheet (${newStatus})`);
+
+  sheet.getRange(row, cols.verifiedBy).setValue(verifiedByVal);
+  sheet.getRange(row, cols.verificationDate).setValue(nowStr);
+  sheet.getRange(row, cols.managerRemarks).setValue(remarksVal);
+
+  const alertData = {
+    visitId: rowValues[cols.visitId - 1],
+    branch: branch,
+    employeeName: rowValues[cols.employeeName - 1],
+    customerCompany: rowValues[cols.customerCompany - 1],
+    contactPerson: rowValues[cols.contactPerson - 1],
+    leadScore: rowValues[cols.leadScore - 1],
+    dealValue: rowValues[cols.dealValue - 1],
+    mouPotential: rowValues[cols.mouPotential - 1],
+    cardUrl: rowValues[cols.visitingCard - 1],
+    status: newStatus,
+    verifiedBy: verifiedByVal,
+    verificationDate: nowStr,
+    remarks: remarksVal,
+    locationIp: rowValues[cols.locationIp - 1] || 'N/A',
+    sheetUrl: e.source.getUrl()
+  };
+
+  sendVerificationDiscordAlert(alertData);
+  sendDirectorEmailAlert('VERIFICATION', alertData);
+}
+
+/**
+ * Generates summary report for the /report Discord slash command.
+ */
+function getDashboardSummaryReport(branchFilter) {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const logSheet = ss.getSheetByName('Visit Log');
+  if (!logSheet) throw new Error('Visit Log sheet not found.');
+
+  const cols = getVisitLogColumnMap(logSheet);
+  const lastRow = logSheet.getLastRow();
+
+  const stats = {
+    totalVisits: 0,
+    verified: 0,
+    pending: 0,
+    rejected: 0,
+    dhakaVisits: 0,
+    dhakaVerified: 0,
+    ctgVisits: 0,
+    ctgVerified: 0,
+    b2bCount: 0,
+    totalDealValue: 0,
+    scoreSum: 0,
+    topLeads: [],
+    execMap: {}
+  };
+
+  if (lastRow >= 2) {
+    const totalCols = Math.max(logSheet.getLastColumn(), cols.locationIp, 24);
+    const data = logSheet.getRange(2, 1, lastRow - 1, totalCols).getValues();
+
+    data.forEach(row => {
+      const id = String(row[cols.visitId - 1] || '').trim();
+      if (!id) return;
+
+      const branch = String(row[cols.branch - 1] || '').trim();
+      if (branchFilter && branchFilter !== 'ALL' && branch !== branchFilter) {
+        return;
+      }
+
+      const exec = String(row[cols.employeeName - 1] || '').trim() || 'Unknown';
+      const company = String(row[cols.customerCompany - 1] || '').trim();
+      const status = String(row[cols.verificationStatus - 1] || '').trim();
+      const visitType = String(row[cols.visitType - 1] || '').trim();
+      const score = Number(row[cols.leadScore - 1]) || 0;
+      const deal = Number(row[cols.dealValue - 1]) || 0;
+
+      stats.totalVisits++;
+      stats.scoreSum += score;
+      stats.totalDealValue += deal;
+
+      if (status === 'Verified') stats.verified++;
+      else if (status === 'Rejected / Needs Info') stats.rejected++;
+      else stats.pending++;
+
+      if (branch === 'Dhaka Branch') {
+        stats.dhakaVisits++;
+        if (status === 'Verified') stats.dhakaVerified++;
+      } else if (branch === 'Chattogram Branch') {
+        stats.ctgVisits++;
+        if (status === 'Verified') stats.ctgVerified++;
+      }
+
+      if (visitType === 'B2B' || visitType === 'B2Corporate') {
+        stats.b2bCount++;
+        stats.topLeads.push({ id, company, branch, score, deal, status });
+      }
+
+      if (!stats.execMap[exec]) {
+        stats.execMap[exec] = { name: exec, branch, visits: 0, verified: 0, scoreSum: 0 };
+      }
+      stats.execMap[exec].visits++;
+      if (status === 'Verified') stats.execMap[exec].verified++;
+      stats.execMap[exec].scoreSum += score;
+    });
+  }
+
+  const avgScore = stats.totalVisits ? (stats.scoreSum / stats.totalVisits).toFixed(1) : '0.0';
+  const verificationRate = stats.totalVisits ? Math.round((stats.verified / stats.totalVisits) * 100) : 0;
+
+  const topExecutives = Object.values(stats.execMap)
+    .sort((a, b) => b.visits - a.visits || b.scoreSum - a.scoreSum)
+    .slice(0, 5);
+
+  const topB2B = stats.topLeads
+    .sort((a, b) => b.score - a.score || b.deal - a.deal)
+    .slice(0, 3);
+
+  return {
+    success: true,
+    filter: branchFilter || 'ALL',
+    sheetUrl: ss.getUrl(),
+    totalVisits: stats.totalVisits,
+    verified: stats.verified,
+    pending: stats.pending,
+    rejected: stats.rejected,
+    verificationRate: verificationRate,
+    dhakaVisits: stats.dhakaVisits,
+    dhakaVerified: stats.dhakaVerified,
+    ctgVisits: stats.ctgVisits,
+    ctgVerified: stats.ctgVerified,
+    b2bCount: stats.b2bCount,
+    totalDealValue: stats.totalDealValue,
+    avgScore: avgScore,
+    topExecutives: topExecutives,
+    topB2B: topB2B
+  };
+}
+
+/**
+ * Sends Discord embed when a Marketing Executive submits a field visit.
+ */
+function sendNewVisitDiscordAlert(data) {
+  const isDhaka = data.branch === 'Dhaka Branch';
+  const color = isDhaka ? 1981066 : 10038562;
+  const serverLabel = isDhaka
+    ? 'DRT-Avengers-DHK → Manager → #verify-visit'
+    : 'Avengers-DRT-CTG → Assistant Manager → #verify-visit';
+
+  const embed = {
+    title: `New Field Visit Request: ${data.visitId} (Score: ${data.leadScore}/10)`,
+    description: `Routed to **${serverLabel}**\nAwaiting **${data.requiredApprover}** approval via \`/verify-visit visit_id:${data.visitId}\``,
+    color: color,
+    fields: [
+      { name: 'Branch', value: data.branch, inline: true },
+      { name: 'Executive (OTP Verified)', value: data.employeeName, inline: true },
+      { name: 'Lead Score / Value', value: `${data.leadScore}/10 • ৳${Number(data.dealValue).toLocaleString()}`, inline: true },
+      { name: 'Customer / Company', value: data.customerCompany, inline: true },
+      { name: 'Contact Person', value: `${data.contactPerson} (${data.position})`, inline: true },
+      { name: 'MOU Potentiality', value: `${data.leadStatus} • ${data.mouPotential}`, inline: true },
+      { name: 'Phone & Address', value: `${data.phone} — ${data.address}`, inline: false },
+      { name: 'Submitter GPS / IP', value: data.locationIp || 'Not captured', inline: false },
+      { name: 'Documents Collected', value: data.documents, inline: false },
+      { name: 'Visiting Card (Drive)', value: data.cardUrl, inline: false },
+      { name: 'Dashboard & Log', value: `[Open Visit Log](${data.sheetUrl})`, inline: false }
+    ],
+    footer: { text: `Dhiofur Rahman Travels • Submitted ${data.timestamp}` }
+  };
+
+  const verifyWebhook = isDhaka ? CONFIG.DISCORD_WEBHOOK_VERIFY_DHK : CONFIG.DISCORD_WEBHOOK_VERIFY_CTG;
+  postToDiscordWebhook(verifyWebhook, { embeds: [embed] });
+
+  if (CONFIG.DISCORD_WEBHOOK_REPORT_UPDATES && CONFIG.DISCORD_WEBHOOK_REPORT_UPDATES !== verifyWebhook) {
+    postToDiscordWebhook(CONFIG.DISCORD_WEBHOOK_REPORT_UPDATES, { embeds: [embed] });
+  }
+}
+
+/**
+ * Sends Discord embed when a visit is Verified or Rejected.
+ */
+function sendVerificationDiscordAlert(data) {
+  const isVerified = data.status === 'Verified';
+  const color = isVerified ? 3066993 : 15158332;
+
+  const embed = {
+    title: `Visit ${data.status}: ${data.visitId}`,
+    color: color,
+    fields: [
+      { name: 'Branch', value: data.branch, inline: true },
+      { name: 'Executive', value: data.employeeName, inline: true },
+      { name: 'Customer', value: `${data.customerCompany} (${data.contactPerson})`, inline: true },
+      { name: 'Lead Score / Value', value: `${data.leadScore}/10 • ৳${Number(data.dealValue).toLocaleString()}`, inline: true },
+      { name: 'Verified By', value: data.verifiedBy, inline: true },
+      { name: 'Verification Date', value: data.verificationDate, inline: true },
+      { name: 'Manager Remarks', value: data.remarks, inline: false },
+      { name: 'Submitter GPS / IP', value: data.locationIp || 'N/A', inline: false },
+      { name: 'Dashboard', value: `[View Dashboard](${data.sheetUrl})`, inline: false }
+    ],
+    footer: { text: 'Dhiofur Rahman Travels • Field Visit Verification' }
+  };
+
+  if (CONFIG.DISCORD_WEBHOOK_REPORT_UPDATES) {
+    postToDiscordWebhook(CONFIG.DISCORD_WEBHOOK_REPORT_UPDATES, { embeds: [embed] });
+  }
+  if (CONFIG.DISCORD_WEBHOOK_DIRECTOR && CONFIG.DISCORD_WEBHOOK_DIRECTOR !== CONFIG.DISCORD_WEBHOOK_REPORT_UPDATES) {
+    postToDiscordWebhook(CONFIG.DISCORD_WEBHOOK_DIRECTOR, { embeds: [embed] });
+  }
+}
+
+/**
+ * Emails the Director on new submissions and manager verifications.
+ */
+function sendDirectorEmailAlert(type, data) {
+  if (!CONFIG.DIRECTOR_EMAIL || !CONFIG.DIRECTOR_EMAIL.includes('@')) return;
+
+  const isNew = type === 'NEW_SUBMISSION';
+  const subject = isNew
+    ? `[DRT Field Visit] ${data.visitId} | ${data.branch} - ${data.customerCompany} (Score ${data.leadScore}/10)`
+    : `[DRT Visit ${data.status}] ${data.visitId} | ${data.branch} - Verified by ${data.verifiedBy}`;
+
+  const htmlBody = `
+    <div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;border:1px solid #cbd5e1;border-radius:10px;overflow:hidden;">
+      <div style="background:#0b0f19;color:#ffffff;padding:16px 20px;border-bottom:3px solid #d4af37;">
+        <h2 style="margin:0;font-size:18px;color:#facc15;">Dhiofur Rahman Travels — Field Visit Alert</h2>
+        <p style="margin:4px 0 0;font-size:13px;opacity:0.9;">${isNew ? 'New Executive Submission (OTP Verified)' : 'Manager Verification Update: ' + data.status}</p>
+      </div>
+      <div style="padding:18px 20px;font-size:14px;color:#0f172a;">
+        <table style="width:100%;border-collapse:collapse;">
+          <tr><td style="padding:6px 0;color:#64748b;"><strong>Visit ID:</strong></td><td>${data.visitId}</td></tr>
+          <tr><td style="padding:6px 0;color:#64748b;"><strong>Branch:</strong></td><td>${data.branch}</td></tr>
+          <tr><td style="padding:6px 0;color:#64748b;"><strong>Executive:</strong></td><td>${data.employeeName}</td></tr>
+          <tr><td style="padding:6px 0;color:#64748b;"><strong>Customer:</strong></td><td>${data.customerCompany} (${data.contactPerson}${data.position ? ', ' + data.position : ''})</td></tr>
+          <tr><td style="padding:6px 0;color:#64748b;"><strong>Lead Score / Value:</strong></td><td><strong>${data.leadScore}/10</strong> | BDT ${Number(data.dealValue).toLocaleString()} | ${data.mouPotential}</td></tr>
+          <tr><td style="padding:6px 0;color:#64748b;"><strong>Submitter Location:</strong></td><td>${data.locationHtml || data.locationIp || 'Not captured'}</td></tr>
+          ${isNew
+            ? `<tr><td style="padding:6px 0;color:#64748b;"><strong>Documents:</strong></td><td>${data.documents}</td></tr>
+               <tr><td style="padding:6px 0;color:#64748b;"><strong>Pending Approver:</strong></td><td>${data.requiredApprover}</td></tr>`
+            : `<tr><td style="padding:6px 0;color:#64748b;"><strong>Verified By:</strong></td><td>${data.verifiedBy} (${data.verificationDate})</td></tr>
+               <tr><td style="padding:6px 0;color:#64748b;"><strong>Remarks:</strong></td><td>${data.remarks}</td></tr>`
+          }
+          <tr><td style="padding:6px 0;color:#64748b;"><strong>Visiting Card:</strong></td><td><a href="${data.cardUrl}">View Visiting Card in Drive</a></td></tr>
+        </table>
+        <p style="margin-top:16px;">
+          <a href="${data.sheetUrl}" style="background:#1e3a8a;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none;font-weight:bold;">Open Tracker &amp; Dashboard</a>
+        </p>
+      </div>
+    </div>
+  `;
+
+  MailApp.sendEmail({ to: CONFIG.DIRECTOR_EMAIL, subject: subject, htmlBody: htmlBody });
+}
+
+/**
+ * Posts JSON embed payload to a Discord Webhook URL.
+ */
+function postToDiscordWebhook(webhookUrl, payload) {
+  if (!webhookUrl || String(webhookUrl).indexOf('https://discord.com/api/webhooks/') !== 0) {
+    return;
+  }
+  UrlFetchApp.fetch(webhookUrl, {
+    method: 'post',
+    contentType: 'application/json',
+    payload: JSON.stringify(payload),
+    muteHttpExceptions: true
+  });
+}
+
+/**
+ * Builds and positions Dashboard charts neatly.
+ */
+function setupDashboardCharts() {
+  const ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  const dash = ss.getSheetByName('Dashboard');
+  if (!dash) throw new Error('Dashboard sheet not found.');
+
+  dash.getCharts().forEach(c => dash.removeChart(c));
+  dash.getRange('K1:N16').clearContent().clearFormat();
+  dash.setHiddenGridlines(true);
+
+  let chartSheet = ss.getSheetByName('ChartData');
+  if (!chartSheet) {
+    chartSheet = ss.insertSheet('ChartData');
+  } else {
+    chartSheet.clear();
+  }
+
+  chartSheet.getRange('A1:C1').setValues([['Metric / Category', 'Dhaka Branch', 'Chattogram Branch']])
+    .setBackground('#0b0f19').setFontColor('#d4af37').setFontWeight('bold');
+
+  chartSheet.getRange('A2:C5').setValues([
+    ['Total Visits', '=COUNTIF(\'Visit Log\'!C:C,"Dhaka Branch")', '=COUNTIF(\'Visit Log\'!C:C,"Chattogram Branch")'],
+    ['Verified Visits', '=COUNTIFS(\'Visit Log\'!C:C,"Dhaka Branch",\'Visit Log\'!S:S,"Verified")', '=COUNTIFS(\'Visit Log\'!C:C,"Chattogram Branch",\'Visit Log\'!S:S,"Verified")'],
+    ['Pending Verification', '=COUNTIFS(\'Visit Log\'!C:C,"Dhaka Branch",\'Visit Log\'!S:S,"Pending Verification")', '=COUNTIFS(\'Visit Log\'!C:C,"Chattogram Branch",\'Visit Log\'!S:S,"Pending Verification")'],
+    ['B2B / Corporate Leads', '=COUNTIFS(\'Visit Log\'!C:C,"Dhaka Branch",\'Visit Log\'!K:K,"B2B")+COUNTIFS(\'Visit Log\'!C:C,"Dhaka Branch",\'Visit Log\'!K:K,"B2Corporate")', '=COUNTIFS(\'Visit Log\'!C:C,"Chattogram Branch",\'Visit Log\'!K:K,"B2B")+COUNTIFS(\'Visit Log\'!C:C,"Chattogram Branch",\'Visit Log\'!K:K,"B2Corporate")']
+  ]);
+
+  chartSheet.getRange('A7:B7').setValues([['Verification Status', 'Count']])
+    .setBackground('#0b0f19').setFontColor('#d4af37').setFontWeight('bold');
+  chartSheet.getRange('A8:B10').setValues([
+    ['Verified', '=COUNTIF(\'Visit Log\'!S:S,"Verified")'],
+    ['Pending Verification', '=COUNTIF(\'Visit Log\'!S:S,"Pending Verification")'],
+    ['Rejected / Needs Info', '=COUNTIF(\'Visit Log\'!S:S,"Rejected / Needs Info")']
+  ]);
+
+  chartSheet.getRange('A12:B12').setValues([['Branch', 'Est. B2B Pipeline (BDT)']])
+    .setBackground('#0b0f19').setFontColor('#d4af37').setFontWeight('bold');
+  chartSheet.getRange('A13:B14').setValues([
+    ['Dhaka Branch', '=SUMIF(\'Visit Log\'!C:C,"Dhaka Branch",\'Visit Log\'!O:O)'],
+    ['Chattogram Branch', '=SUMIF(\'Visit Log\'!C:C,"Chattogram Branch",\'Visit Log\'!O:O)']
+  ]);
+  chartSheet.getRange('B13:B14').setNumberFormat('#,##0');
+
+  chartSheet.hideSheet();
+
+  const anchorRow = Math.max(dash.getLastRow() + 2, 26);
+
+  dash.getRange(anchorRow - 1, 1, 1, 9).merge()
+    .setValue('VISUAL ANALYTICS & BRANCH PERFORMANCE CHARTS')
+    .setBackground('#0b0f19')
+    .setFontColor('#d4af37')
+    .setFontWeight('bold')
+    .setFontSize(11)
+    .setHorizontalAlignment('left');
+  dash.setRowHeight(anchorRow - 1, 28);
+
+  const branchChart = dash.newChart()
+    .setChartType(Charts.ChartType.COLUMN)
+    .addRange(chartSheet.getRange('A1:C5'))
+    .setPosition(anchorRow, 1, 0, 8)
+    .setOption('title', 'Dhaka vs. Chattogram Field Visit Performance')
+    .setOption('titleTextStyle', { color: '#0b0f19', fontSize: 13, bold: true })
+    .setOption('colors', ['#1e3a8a', '#d4af37'])
+    .setOption('legend', { position: 'top' })
+    .setOption('width', 500)
+    .setOption('height', 290)
+    .build();
+
+  const statusChart = dash.newChart()
+    .setChartType(Charts.ChartType.PIE)
+    .addRange(chartSheet.getRange('A7:B10'))
+    .setPosition(anchorRow, 6, 10, 8)
+    .setOption('title', 'Verification Status Breakdown')
+    .setOption('titleTextStyle', { color: '#0b0f19', fontSize: 13, bold: true })
+    .setOption('pieHole', 0.42)
+    .setOption('colors', ['#16a34a', '#f59e0b', '#dc2626'])
+    .setOption('width', 430)
+    .setOption('height', 290)
+    .build();
+
+  const pipelineChart = dash.newChart()
+    .setChartType(Charts.ChartType.BAR)
+    .addRange(chartSheet.getRange('A12:B14'))
+    .setPosition(anchorRow + 15, 1, 0, 8)
+    .setOption('title', 'Estimated B2B Pipeline Value (BDT) by Branch')
+    .setOption('titleTextStyle', { color: '#0b0f19', fontSize: 13, bold: true })
+    .setOption('colors', ['#0b0f19'])
+    .setOption('legend', { position: 'none' })
+    .setOption('width', 945)
+    .setOption('height', 230)
+    .build();
+
+  dash.insertChart(branchChart);
+  dash.insertChart(statusChart);
+  dash.insertChart(pipelineChart);
+}

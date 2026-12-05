@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DRT Field Visit Report</title>
+  <style>
+    :root {
+      --black: #0b0f19;
+      --black-soft: #171c28;
+      --gold: #d4af37;
+      --gold-dark: #a67c00;
+      --gold-light: #fef9e7;
+      --gold-border: #e6c86e;
+      --bg: #f4f4f5;
+      --card: #ffffff;
+      --border: #d4d4d8;
+      --text: #09090b;
+      --muted: #52525b;
+      --success: #15803d;
+      --error: #dc2626;
+    }
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; padding: 16px; background: var(--bg); color: var(--text); }
+    .container { max-width: 580px; margin: 0 auto; background: var(--card); border-radius: 16px; border: 1px solid #e4e4e7; box-shadow: 0 12px 32px rgba(9,9,11,0.12); overflow: hidden; }
+    .header { background: linear-gradient(135deg, #000000 0%, #18181b 100%); color: #ffffff; padding: 20px 22px; display: flex; align-items: center; gap: 14px; border-bottom: 3px solid var(--gold); }
+    .logo-badge { width: 52px; height: 52px; border-radius: 12px; background: #ffffff; border: 2px solid var(--gold); display: flex; align-items: center; justify-content: center; flex-shrink: 0; box-shadow: 0 4px 12px rgba(212,175,55,0.3); overflow: hidden; }
+    .header h1 { margin: 0 0 3px; font-size: 18px; font-weight: 800; color: var(--gold); letter-spacing: 0.01em; }
+    .header p { margin: 0; font-size: 12.5px; color: #e4e4e7; }
+    form { padding: 22px 22px 26px; }
+    .section-title { font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.07em; color: var(--black); margin: 20px 0 12px; padding-bottom: 5px; border-bottom: 2px solid var(--gold); display: flex; align-items: center; justify-content: space-between; }
+    .section-title:first-child { margin-top: 0; }
+    .field { margin-bottom: 14px; }
+    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 5px; color: var(--black); }
+    label span.req { color: var(--error); }
+    input[type="text"], input[type="tel"], input[type="number"], select, textarea {
+      width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
+      font-size: 14px; background: #ffffff; color: var(--text); transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--gold-dark); box-shadow: 0 0 0 3px rgba(212,175,55,0.22); }
+    .field-hint { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+    .field-hint.err { color: var(--error); font-weight: 600; }
+    .otp-panel { background: var(--gold-light); border: 1px solid var(--gold-border); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; }
+    .otp-row { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+    .otp-btn { padding: 10px 14px; border: 1px solid var(--gold); border-radius: 8px; background: var(--black); color: var(--gold); font-size: 13px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+    .otp-btn:hover:not(:disabled) { background: #1f2433; }
+    .otp-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .otp-hint { font-size: 12px; color: #78350f; margin-top: 6px; font-weight: 500; }
+    .whatsapp-box {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      background: #0b0f19; color: #ffffff; border: 1.5px solid var(--gold);
+      padding: 12px 14px; border-radius: 10px; margin-bottom: 12px; cursor: pointer;
+    }
+    .whatsapp-box input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--gold); cursor: pointer; }
+    .whatsapp-badge { background: var(--gold); color: #000000; font-size: 11.5px; font-weight: 800; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+    .doc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .doc-item { display: flex; align-items: center; gap: 8px; background: #fafafa; border: 1px solid #e4e4e7; padding: 8px 10px; border-radius: 8px; font-size: 13px; cursor: pointer; }
+    .doc-item input[type="checkbox"] { accent-color: var(--gold-dark); }
+    .score-pill { display: inline-block; background: var(--black); color: var(--gold); border: 1.5px solid var(--gold); padding: 5px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 800; margin-top: 8px; }
+    .file-drop { border: 2px dashed var(--gold-dark); border-radius: 10px; padding: 16px; text-align: center; background: #fafafa; cursor: pointer; }
+    .file-drop input { display: none; }
+    .file-drop p { margin: 0; font-size: 13px; color: var(--muted); font-weight: 500; }
+    .preview-img { max-width: 100%; max-height: 180px; margin-top: 10px; border-radius: 8px; display: none; border: 1px solid var(--gold-border); }
+    .btn { width: 100%; padding: 14px; border: 1.5px solid var(--gold); border-radius: 10px; background: linear-gradient(135deg, #09090b, #18181b); color: var(--gold); font-size: 15px; font-weight: 800; letter-spacing: 0.02em; cursor: pointer; margin-top: 10px; box-shadow: 0 4px 14px rgba(0,0,0,0.2); }
+    .btn:hover:not(:disabled) { background: #000000; color: #fde047; }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .toast { margin-top: 14px; padding: 14px; border-radius: 10px; font-size: 13.5px; display: none; line-height: 1.5; }
+    .toast.ok { display: block; background: #fefce8; color: #713f12; border: 1.5px solid var(--gold); }
+    .toast.err { display: block; background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+    .floating-toaster {
+      position: fixed; top: 18px; right: 18px; z-index: 9999; max-width: 360px; width: calc(100% - 36px);
+      padding: 14px 16px; border-radius: 12px; box-shadow: 0 12px 28px rgba(0,0,0,0.3);
+      font-size: 13.5px; line-height: 1.45; display: none; align-items: flex-start; gap: 10px;
+      animation: slideIn 0.25s ease-out;
+    }
+    .floating-toaster.show { display: flex; }
+    .floating-toaster.ok { background: #09090b; color: #fef9c3; border: 1px solid var(--gold); border-left: 5px solid var(--gold); }
+    .floating-toaster.err { background: #7f1d1d; color: #fef2f2; border-left: 5px solid #ef4444; }
+    .floating-toaster.info { background: #18181b; color: #ffffff; border: 1px solid var(--gold); border-left: 5px solid var(--gold); }
+    .toaster-close { background: none; border: none; color: inherit; font-size: 18px; line-height: 1; cursor: pointer; margin-left: auto; opacity: 0.85; }
+    @keyframes slideIn { from { transform: translateY(-14px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    .loc-badge { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: #fafafa; border: 1px solid var(--gold-border); border-radius: 8px; padding: 9px 12px; font-size: 12.5px; color: #18181b; margin-bottom: 14px; }
+    .loc-btn { padding: 6px 10px; border: 1px solid var(--gold); border-radius: 6px; background: var(--black); color: var(--gold); font-size: 12px; font-weight: 700; cursor: pointer; white-space: nowrap; }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 480px) { .row-2, .doc-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div id="floatingToaster" class="floating-toaster" role="alert">
+    <div id="toasterBody"></div>
+    <button type="button" class="toaster-close" onclick="hideToaster()" aria-label="Close">&times;</button>
+  </div>
+
+  <div class="container">
+    <div class="header">
+      <div class="logo-badge" aria-label="DRT Logo">
+        <img src="https://i.ibb.co.com/PZLG20yF/Icon.jpg" width="46" height="46" alt="DRT Logo" onerror="this.style.display='none'" />
+      </div>
+      <div>
+        <h1>Dhiofur Rahman Travels</h1>
+        <p>Field Visit &amp; B2B Lead Report • Dhaka &amp; Chattogram</p>
+      </div>
+    </div>
+
+    <form id="visitForm">
+      <div class="section-title">1. Individual Identity &amp; Email OTP Verification</div>
+
+      <div class="row-2">
+        <div class="field">
+          <label for="branch">Branch <span class="req">*</span></label>
+          <select id="branch" required>
+            <option value="">Select Branch...</option>
+            <option value="Dhaka Branch">Dhaka Branch</option>
+            <option value="Chattogram Branch">Chattogram Branch</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <label for="employeeName">Marketing Executive <span class="req">*</span></label>
+          <select id="employeeName" required disabled>
+            <option value="">Select Branch First...</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="otp-panel">
+        <label for="otpInput" style="margin-bottom:4px;">Email OTP Verification <span class="req">*</span></label>
+        <div style="font-size:12px;color:#451a03;">Each executive must verify individually via their registered email OTP.</div>
+        <div class="otp-row">
+          <button type="button" class="otp-btn" id="sendOtpBtn" disabled>Send OTP to Email</button>
+          <input type="text" id="otpInput" inputmode="numeric" pattern="[0-9]{6}" placeholder="Enter 6-digit OTP" maxlength="6" required />
+        </div>
+        <div class="otp-hint" id="otpHint">Select your Branch and Name to request an OTP.</div>
+      </div>
+
+      <div class="section-title">2. Customer &amp; Visit Details</div>
+
+      <div class="field">
+        <label for="customerCompany">Customer / Company Name <span class="req">*</span></label>
+        <input type="text" id="customerCompany" placeholder="e.g., Apex Corporate Services Ltd." required />
+      </div>
+
+      <div class="row-2">
+        <div class="field">
+          <label for="contactPerson">Contact Person Name <span class="req">*</span></label>
+          <input type="text" id="contactPerson" placeholder="Full Name" required />
+        </div>
+        <div class="field">
+          <label for="position">Position / Designation <span class="req">*</span></label>
+          <input type="text" id="position" placeholder="e.g., HR Manager" required />
+        </div>
+      </div>
+
+      <div class="row-2">
+        <div class="field">
+          <label for="phone">Bangladeshi Mobile Number <span class="req">*</span></label>
+          <input type="tel" id="phone" inputmode="numeric" maxlength="11" placeholder="01XXXXXXXXX (11 digits)" required />
+          <div class="field-hint" id="phoneHint">Digits only: 11 digits starting with 013–019</div>
+        </div>
+        <div class="field">
+          <label for="visitType">Visit Type</label>
+          <select id="visitType"></select>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="address">Customer Address <span class="req">*</span></label>
+        <input type="text" id="address" placeholder="Full office/business address" required />
+      </div>
+
+      <div class="section-title">3. B2B Lead Scoring (0–10) &amp; WhatsApp Onboarding</div>
+
+      <div class="row-2">
+        <div class="field">
+          <label for="leadStatus">Lead Status <span class="req">*</span></label>
+          <select id="leadStatus"></select>
+        </div>
+        <div class="field">
+          <label for="mouPotential">B2B MOU Sign-up Possibility <span class="req">*</span></label>
+          <select id="mouPotential"></select>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="dealValue">Estimated Monthly Deal / Lead Value (BDT) <span class="req">*</span></label>
+        <input type="number" id="dealValue" min="0" step="500" placeholder="e.g., 50000" required />
+      </div>
+
+      <label class="whatsapp-box" for="whatsappAdded">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <input type="checkbox" id="whatsappAdded" />
+          <div>
+            <div style="font-size:13.5px;font-weight:700;color:#ffffff;">Added Customer to WhatsApp Group?</div>
+            <div style="font-size:11.5px;color:#d4d4d8;">Mandatory post-visit engagement step</div>
+          </div>
+        </div>
+        <span class="whatsapp-badge">+2 Marks</span>
+      </label>
+
+      <div class="field">
+        <label>Documents &amp; Readiness Verified (adds to 0–10 Lead Score)</label>
+        <div class="doc-grid">
+          <label class="doc-item"><input type="checkbox" class="doc-cb" value="Trade License" /> Trade License (+2)</label>
+          <label class="doc-item"><input type="checkbox" class="doc-cb" value="TIN / BIN" /> TIN / BIN (+2)</label>
+          <label class="doc-item"><input type="checkbox" class="doc-cb" value="Company Profile / Experience" /> Experience / Profile (+1)</label>
+          <label class="doc-item"><input type="checkbox" class="doc-cb" value="Authorized Signatory" /> Auth. Signatory (+1)</label>
+        </div>
+        <div class="score-pill" id="liveScorePill">Live Lead Score: 3 / 10</div>
+      </div>
+
+      <div class="field">
+        <label for="notes">Visit Notes / Discussion Summary</label>
+        <textarea id="notes" rows="2" placeholder="Key requirements, follow-up date, or remarks..."></textarea>
+      </div>
+
+      <div class="section-title">4. Visiting Card Attachment &amp; GPS Location</div>
+
+      <div class="loc-badge">
+        <span id="locationStatus">Detecting GPS location &amp; IP...</span>
+        <button type="button" class="loc-btn" id="refreshLocBtn">Refresh GPS</button>
+      </div>
+
+      <div class="field">
+        <label class="file-drop" for="visitingCard">
+          <input type="file" id="visitingCard" accept="image/*,.pdf" required />
+          <p id="fileLabel">Tap to take photo or upload Visiting Card (JPG, PNG, PDF)</p>
+          <img id="previewImg" class="preview-img" alt="Visiting card preview" />
+        </label>
+      </div>
+
+      <button type="submit" class="btn" id="submitBtn">Submit Visit Report for Verification</button>
+      <div id="statusMsg" class="toast"></div>
+    </form>
+  </div>
+
+  <script>
+    let configData = { employees: {}, visitTypes: [], leadStatuses: [], mouPotentials: [] };
+    let configLoaded = false;
+    let selectedFile = null;
+    let capturedLocation = { gpsLink: '', locationName: '', coords: '', ip: '', accuracy: '', source: '' };
+    let toasterTimer = null;
+
+    function showToaster(type, htmlMessage, durationMs) {
+      const duration = durationMs || 6500;
+      const el = document.getElementById('floatingToaster');
+      const body = document.getElementById('toasterBody');
+      el.className = 'floating-toaster show ' + type;
+      body.innerHTML = htmlMessage;
+      if (toasterTimer) clearTimeout(toasterTimer);
+      toasterTimer = setTimeout(hideToaster, duration);
+    }
+
+    function hideToaster() {
+      const el = document.getElementById('floatingToaster');
+      if (el) el.classList.remove('show');
+    }
+
+    async function reverseGeocodeName(lat, lng) {
+      try {
+        const res = await fetch(
+          'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=' + encodeURIComponent(lat) + '&lon=' + encodeURIComponent(lng)
+        );
+        const data = await res.json();
+        if (data && data.address) {
+          const a = data.address;
+          const area = a.suburb || a.neighbourhood || a.road || a.town || a.village || a.city_district || '';
+          const city = a.city || a.state_district || a.state || '';
+          const parts = [area, city].filter(Boolean);
+          if (parts.length) return parts.join(', ');
+        }
+        if (data && data.display_name) {
+          return data.display_name.split(',').slice(0, 2).join(',').trim();
+        }
+      } catch (e) {
+        // Fallback to coordinate label
+      }
+      return 'GPS (' + Number(lat).toFixed(4) + ', ' + Number(lng).toFixed(4) + ')';
+    }
+
+    async function captureLocationAndIp() {
+      const statusEl = document.getElementById('locationStatus');
+      statusEl.textContent = 'Detecting GPS location & IP...';
+
+      let geoFallback = null;
+      const ipEndpoints = [
+        async function () {
+          const r = await fetch('https://ipwho.is/');
+          const d = await r.json();
+          if (d && d.success !== false && d.ip) {
+            return { ip: d.ip, lat: d.latitude, lng: d.longitude, city: d.city, region: d.region };
+          }
+          return null;
+        },
+        async function () {
+          const r = await fetch('https://ipapi.co/json/');
+          const d = await r.json();
+          if (d && d.ip) {
+            return { ip: d.ip, lat: d.latitude, lng: d.longitude, city: d.city, region: d.region };
+          }
+          return null;
+        },
+        async function () {
+          const r = await fetch('https://api.ipify.org?format=json');
+          const d = await r.json();
+          return d && d.ip ? { ip: d.ip } : null;
+        }
+      ];
+
+      for (let i = 0; i < ipEndpoints.length; i++) {
+        try {
+          const res = await ipEndpoints[i]();
+          if (res && res.ip) {
+            capturedLocation.ip = res.ip;
+            geoFallback = res;
+            break;
+          }
+        } catch (e) {
+          // Try next endpoint
+        }
+      }
+      if (!capturedLocation.ip) capturedLocation.ip = 'Unavailable';
+
+      function applyGeoFallback(reason) {
+        if (geoFallback && geoFallback.lat && geoFallback.lng) {
+          const place = [geoFallback.city, geoFallback.region].filter(Boolean).join(', ') || 'Network Location';
+          capturedLocation.coords = geoFallback.lat + ', ' + geoFallback.lng;
+          capturedLocation.gpsLink = 'https://maps.google.com/?q=' + geoFallback.lat + ',' + geoFallback.lng;
+          capturedLocation.locationName = place;
+          capturedLocation.source = 'Network/IP Location';
+          statusEl.innerHTML = '📍 <a href="' + capturedLocation.gpsLink + '" target="_blank" style="color:#a67c00;font-weight:700;">' + place + '</a> • IP: <strong>' + capturedLocation.ip + '</strong>';
+        } else {
+          capturedLocation.gpsLink = '';
+          capturedLocation.locationName = '';
+          capturedLocation.source = 'IP Only';
+          statusEl.innerHTML = '⚠️ ' + reason + ' • IP: <strong>' + capturedLocation.ip + '</strong>';
+        }
+      }
+
+      if (!('geolocation' in navigator)) {
+        applyGeoFallback('GPS not supported');
+        return;
+      }
+
+      let settled = false;
+      const guardTimer = setTimeout(function () {
+        if (!settled) {
+          settled = true;
+          applyGeoFallback('GPS timed out');
+        }
+      }, 6000);
+
+      navigator.geolocation.getCurrentPosition(
+        async function (pos) {
+          if (settled) return;
+          settled = true;
+          clearTimeout(guardTimer);
+          const lat = pos.coords.latitude.toFixed(6);
+          const lng = pos.coords.longitude.toFixed(6);
+          const acc = Math.round(pos.coords.accuracy);
+          capturedLocation.coords = lat + ', ' + lng;
+          capturedLocation.accuracy = acc + 'm';
+          capturedLocation.gpsLink = 'https://maps.google.com/?q=' + lat + ',' + lng;
+          capturedLocation.source = 'Exact GPS';
+
+          const placeName = await reverseGeocodeName(lat, lng);
+          capturedLocation.locationName = placeName;
+          statusEl.innerHTML = '📍 <a href="' + capturedLocation.gpsLink + '" target="_blank" style="color:#a67c00;font-weight:700;">' + placeName + '</a> (±' + acc + 'm)';
+        },
+        function () {
+          if (settled) return;
+          settled = true;
+          clearTimeout(guardTimer);
+          applyGeoFallback('GPS blocked/off');
+        },
+        { enableHighAccuracy: false, timeout: 5500, maximumAge: 60000 }
+      );
+    }
+
+    const isAppsScript = typeof window.google !== 'undefined' && window.google.script && window.google.script.run;
+
+    function runServer(method, args, onSuccess, onFailure) {
+      if (isAppsScript) {
+        const runner = window.google.script.run
+          .withSuccessHandler(onSuccess)
+          .withFailureHandler(onFailure || function (err) { console.error(err); });
+        runner[method].apply(runner, args || []);
+        return;
+      }
+
+      setTimeout(function () {
+        if (method === 'getFormConfigData') {
+          onSuccess({
+            employees: {
+              'Dhaka Branch': ['Tanvir Ahmed (Preview)', 'Nusrat Jahan (Preview)'],
+              'Chattogram Branch': ['Kamrul Hasan (Preview)', 'Sadia Islam (Preview)']
+            },
+            visitTypes: ['B2B', 'B2Corporate', 'B2C'],
+            leadStatuses: ['Interested', 'Follow-up', 'MOU Signed', 'Pitch', 'Cold'],
+            mouPotentials: ['Already Signed', 'High (75%+)', 'Medium (40-74%)', 'Low (<40%)']
+          });
+        } else if (method === 'sendEmployeeOtp') {
+          onSuccess({ maskedEmail: 'pr***@drt-travels.com (Preview OTP: 123456)' });
+        } else if (method === 'submitVisitReport') {
+          const payload = args[0];
+          if (payload.otp !== '123456') {
+            if (onFailure) onFailure(new Error('Invalid or expired OTP. (Preview mode: use 123456)'));
+            return;
+          }
+          onSuccess({
+            visitId: 'VIS-2026-PREVIEW',
+            leadScore: calculateClientScore(),
+            requiredApprover: payload.branch === 'Dhaka Branch' ? 'Marketing Manager' : 'Assistant Manager',
+            cardUrl: '#'
+          });
+        }
+      }, 300);
+    }
+
+    function populateSelect(id, items) {
+      const el = document.getElementById(id);
+      el.innerHTML = '';
+      items.forEach(function (item) {
+        const opt = document.createElement('option');
+        opt.value = item;
+        opt.textContent = item;
+        el.appendChild(opt);
+      });
+    }
+
+    function calculateClientScore() {
+      const statusPoints = { 'MOU Signed': 4, 'Interested': 3, 'Follow-up': 2, 'Pitch': 1, 'Cold': 0 };
+      const status = document.getElementById('leadStatus').value;
+      let score = statusPoints[status] || 0;
+      if (document.getElementById('whatsappAdded').checked) score += 2;
+      document.querySelectorAll('.doc-cb:checked').forEach(function (cb) {
+        if (cb.value === 'Trade License' || cb.value === 'TIN / BIN') score += 2;
+        else score += 1;
+      });
+      return Math.min(10, score);
+    }
+
+    function updateLiveScore() {
+      document.getElementById('liveScorePill').textContent = 'Live Lead Score: ' + calculateClientScore() + ' / 10';
+    }
+
+    function isValidBangladeshiPhone(num) {
+      return /^01[3-9]\d{8}$/.test(String(num || '').trim());
+    }
+
+    function loadFormConfig(onDone) {
+      const empSelect = document.getElementById('employeeName');
+      empSelect.innerHTML = '<option value="">Loading employee list...</option>';
+
+      runServer(
+        'getFormConfigData',
+        [],
+        function (data) {
+          if (!data || typeof data !== 'object') {
+            showToaster('err', '<strong>Config Error:</strong> Empty response from Google Sheets.');
+            return;
+          }
+          configData = {
+            employees: data.employees || {},
+            visitTypes: Array.isArray(data.visitTypes) && data.visitTypes.length ? data.visitTypes : ['B2B', 'B2Corporate', 'B2C'],
+            leadStatuses: Array.isArray(data.leadStatuses) && data.leadStatuses.length ? data.leadStatuses : ['Interested', 'Follow-up', 'MOU Signed', 'Pitch', 'Cold'],
+            mouPotentials: Array.isArray(data.mouPotentials) && data.mouPotentials.length ? data.mouPotentials : ['Already Signed', 'High (75%+)', 'Medium (40-74%)', 'Low (<40%)']
+          };
+          configLoaded = true;
+          populateSelect('visitType', configData.visitTypes);
+          populateSelect('leadStatus', configData.leadStatuses);
+          populateSelect('mouPotential', configData.mouPotentials);
+          updateLiveScore();
+
+          const currentBranch = document.getElementById('branch').value;
+          if (currentBranch) {
+            renderEmployeesForBranch(currentBranch);
+          } else {
+            empSelect.innerHTML = '<option value="">Select Branch First...</option>';
+          }
+          if (typeof onDone === 'function') onDone();
+        },
+        function (err) {
+          empSelect.innerHTML = '<option value="">Failed to load employees</option>';
+          showToaster('err', '<strong>Failed to Load Employees:</strong> ' + (err && err.message ? err.message : err));
+        }
+      );
+    }
+
+    function getEmployeesByBranch(branch) {
+      if (!branch || !configData || !configData.employees) return [];
+      if (Array.isArray(configData.employees[branch])) return configData.employees[branch];
+
+      const target = branch.toLowerCase().trim();
+      const matchedKey = Object.keys(configData.employees).find(function (k) {
+        return k.toLowerCase().trim() === target || k.toLowerCase().indexOf(target.split(' ')[0]) !== -1;
+      });
+      return matchedKey && Array.isArray(configData.employees[matchedKey]) ? configData.employees[matchedKey] : [];
+    }
+
+    function renderEmployeesForBranch(branch) {
+      const empSelect = document.getElementById('employeeName');
+      const otpBtn = document.getElementById('sendOtpBtn');
+      empSelect.innerHTML = '';
+      otpBtn.disabled = true;
+
+      if (!branch) {
+        empSelect.disabled = true;
+        empSelect.innerHTML = '<option value="">Select Branch First...</option>';
+        return;
+      }
+
+      if (!configLoaded) {
+        empSelect.disabled = true;
+        empSelect.innerHTML = '<option value="">Loading executives...</option>';
+        loadFormConfig();
+        return;
+      }
+
+      const list = getEmployeesByBranch(branch);
+      if (!list.length) {
+        empSelect.disabled = true;
+        empSelect.innerHTML = '<option value="">No employees found for ' + branch + '</option>';
+        showToaster('err', '<strong>No Employees Found:</strong> Check the "Employee Lists" tab in Google Sheets for <b>' + branch + '</b>.');
+        return;
+      }
+
+      empSelect.disabled = false;
+      const placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = 'Select Your Name...';
+      empSelect.appendChild(placeholder);
+
+      list.forEach(function (name) {
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        empSelect.appendChild(opt);
+      });
+    }
+
+    document.addEventListener('DOMContentLoaded', function () {
+      captureLocationAndIp();
+      document.getElementById('refreshLocBtn').addEventListener('click', captureLocationAndIp);
+      loadFormConfig();
+
+      // Enforce numbers-only input on Bangladeshi mobile number & OTP fields
+      const phoneInput = document.getElementById('phone');
+      const phoneHint = document.getElementById('phoneHint');
+      phoneInput.addEventListener('input', function () {
+        this.value = this.value.replace(/\D/g, '').slice(0, 11);
+        if (!this.value) {
+          phoneHint.className = 'field-hint';
+          phoneHint.textContent = 'Digits only: 11 digits starting with 013–019';
+        } else if (isValidBangladeshiPhone(this.value)) {
+          phoneHint.className = 'field-hint';
+          phoneHint.style.color = '#15803d';
+          phoneHint.textContent = '✓ Valid Bangladeshi mobile number';
+        } else {
+          phoneHint.className = 'field-hint err';
+          phoneHint.style.color = '';
+          phoneHint.textContent = 'Must be 11 digits starting with 013, 014, 015, 016, 017, 018, or 019';
+        }
+      });
+
+      document.getElementById('otpInput').addEventListener('input', function () {
+        this.value = this.value.replace(/\D/g, '').slice(0, 6);
+      });
+    });
+
+    document.getElementById('leadStatus').addEventListener('change', updateLiveScore);
+    document.getElementById('whatsappAdded').addEventListener('change', updateLiveScore);
+    document.querySelectorAll('.doc-cb').forEach(function (cb) {
+      cb.addEventListener('change', updateLiveScore);
+    });
+
+    document.getElementById('branch').addEventListener('change', function (e) {
+      renderEmployeesForBranch(e.target.value);
+    });
+
+    document.getElementById('employeeName').addEventListener('change', function (e) {
+      document.getElementById('sendOtpBtn').disabled = !e.target.value;
+    });
+
+    document.getElementById('sendOtpBtn').addEventListener('click', function () {
+      const branch = document.getElementById('branch').value;
+      const employeeName = document.getElementById('employeeName').value;
+      const btn = document.getElementById('sendOtpBtn');
+      const hint = document.getElementById('otpHint');
+
+      btn.disabled = true;
+      btn.textContent = 'Sending...';
+      hint.textContent = 'Sending OTP to your registered email...';
+
+      runServer(
+        'sendEmployeeOtp',
+        [branch, employeeName],
+        function (res) {
+          btn.disabled = false;
+          btn.textContent = 'Resend OTP';
+          hint.textContent = 'OTP sent to ' + res.maskedEmail + '. Valid for 10 minutes.';
+          showToaster('info', '<strong>OTP Sent!</strong> Check <b>' + res.maskedEmail + '</b> for your 6-digit verification code.');
+        },
+        function (err) {
+          btn.disabled = false;
+          btn.textContent = 'Send OTP to Email';
+          hint.textContent = 'Error: ' + err.message;
+          showToaster('err', '<strong>OTP Error:</strong> ' + err.message);
+        }
+      );
+    });
+
+    document.getElementById('visitingCard').addEventListener('change', function (e) {
+      const file = e.target.files[0];
+      const preview = document.getElementById('previewImg');
+      const label = document.getElementById('fileLabel');
+
+      if (!file) {
+        selectedFile = null;
+        preview.style.display = 'none';
+        label.textContent = 'Tap to take photo or upload Visiting Card (JPG, PNG, PDF)';
+        return;
+      }
+
+      label.textContent = 'Selected: ' + file.name;
+      const reader = new FileReader();
+      reader.onload = function (evt) {
+        selectedFile = { fileName: file.name, mimeType: file.type, fileData: evt.target.result };
+        if (file.type.indexOf('image/') === 0) {
+          preview.src = evt.target.result;
+          preview.style.display = 'block';
+        } else {
+          preview.style.display = 'none';
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+
+    document.getElementById('visitForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      const btn = document.getElementById('submitBtn');
+      const status = document.getElementById('statusMsg');
+      const phoneVal = document.getElementById('phone').value.trim();
+
+      if (!isValidBangladeshiPhone(phoneVal)) {
+        const msg = 'Please enter a valid 11-digit Bangladeshi mobile number starting with 013–019 (e.g., 01712345678).';
+        status.className = 'toast err';
+        status.innerHTML = '<strong>Invalid Phone Number:</strong> ' + msg;
+        showToaster('err', '<strong>Invalid Phone Number:</strong> ' + msg);
+        document.getElementById('phone').focus();
+        return;
+      }
+
+      if (!selectedFile) {
+        status.className = 'toast err';
+        status.innerHTML = '<strong>Missing Visiting Card:</strong> Please attach a visiting card image or PDF.';
+        showToaster('err', '<strong>Missing Visiting Card:</strong> Please attach a visiting card image or PDF.');
+        return;
+      }
+
+      btn.disabled = true;
+      btn.textContent = 'Verifying OTP & Submitting...';
+      status.className = 'toast';
+      status.style.display = 'none';
+
+      const docs = Array.from(document.querySelectorAll('.doc-cb:checked')).map(function (cb) {
+        return cb.value;
+      });
+      const whatsappAdded = document.getElementById('whatsappAdded').checked;
+      if (whatsappAdded) docs.unshift('WhatsApp Group Added');
+
+      const locationSummary = capturedLocation.gpsLink
+        ? (capturedLocation.locationName || 'GPS Location') + ' (' + capturedLocation.gpsLink + ' | IP: ' + capturedLocation.ip + ')'
+        : 'IP: ' + (capturedLocation.ip || 'Unavailable');
+
+      const payload = {
+        branch: document.getElementById('branch').value,
+        employeeName: document.getElementById('employeeName').value,
+        otp: document.getElementById('otpInput').value.trim(),
+        customerCompany: document.getElementById('customerCompany').value.trim(),
+        contactPerson: document.getElementById('contactPerson').value.trim(),
+        position: document.getElementById('position').value.trim(),
+        phone: phoneVal,
+        address: document.getElementById('address').value.trim(),
+        visitType: document.getElementById('visitType').value,
+        leadStatus: document.getElementById('leadStatus').value,
+        mouPotential: document.getElementById('mouPotential').value,
+        dealValue: document.getElementById('dealValue').value,
+        whatsappAdded: whatsappAdded,
+        documents: docs,
+        notes: document.getElementById('notes').value.trim(),
+        locationName: capturedLocation.locationName,
+        locationIp: locationSummary,
+        gpsLink: capturedLocation.gpsLink,
+        submitterIp: capturedLocation.ip,
+        fileName: selectedFile.fileName,
+        mimeType: selectedFile.mimeType,
+        fileData: selectedFile.fileData
+      };
+
+      runServer(
+        'submitVisitReport',
+        [payload],
+        function (res) {
+          btn.disabled = false;
+          btn.textContent = 'Submit Visit Report for Verification';
+          status.className = 'toast ok';
+          status.innerHTML =
+            '<strong>Submission Successful!</strong><br>' +
+            '• Visit ID: <strong>' + res.visitId + '</strong> (Lead Score: <strong>' + res.leadScore + '/10</strong>)<br>' +
+            '• Routed to <strong>' + res.requiredApprover + '</strong> for <code>/verify-visit</code> approval &amp; emailed to Director.<br>' +
+            '• <a href="' + res.cardUrl + '" target="_blank">View Uploaded Visiting Card</a>';
+
+          showToaster(
+            'ok',
+            '<strong>Report Submitted (' + res.visitId + ')!</strong><br>Lead Score: <b>' + res.leadScore + '/10</b> • Sent to <b>' + res.requiredApprover + '</b> &amp; Director.',
+            8000
+          );
+
+          document.getElementById('visitForm').reset();
+          document.getElementById('employeeName').disabled = true;
+          document.getElementById('sendOtpBtn').disabled = true;
+          document.getElementById('otpHint').textContent = 'Select your Branch and Name to request an OTP.';
+          document.getElementById('phoneHint').className = 'field-hint';
+          document.getElementById('phoneHint').style.color = '';
+          document.getElementById('phoneHint').textContent = 'Digits only: 11 digits starting with 013–019';
+          document.getElementById('previewImg').style.display = 'none';
+          document.getElementById('fileLabel').textContent = 'Tap to take photo or upload Visiting Card (JPG, PNG, PDF)';
+          selectedFile = null;
+          updateLiveScore();
+        },
+        function (err) {
+          btn.disabled = false;
+          btn.textContent = 'Submit Visit Report for Verification';
+          status.className = 'toast err';
+          status.innerHTML = '<strong>Submission Error:</strong> ' + err.message;
+          showToaster('err', '<strong>Submission Failed:</strong> ' + err.message, 8000);
+        }
+      );
+    });
+  </script>
+</body>
+</html>
