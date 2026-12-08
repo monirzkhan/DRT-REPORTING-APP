@@ -30,11 +30,17 @@ const CONFIG = {
   // 2. #verify-visit under Assistant Manager category in Avengers-DRT-CTG server
   DISCORD_WEBHOOK_VERIFY_CTG: 'https://discord.com/api/webhooks/1578402008115712073/PQXO4tlmAWvFMw74iIBh-6xi1eeurZi6AmNMN6A5Hladl_MlSY8n3KIyTC0VeQfyNsfe',
 
-  // 3. #report_updates channel (receives all new visit notifications + verification updates)
+  // 3. #report_updates channel in DRT-Avengers-DHK (receives Dhaka new visits + verifications)
   DISCORD_WEBHOOK_REPORT_UPDATES: 'https://discord.com/api/webhooks/1577413427608162356/cpcqDZpWE5dEkNMhJE63hXMux3P8IIXx0i5IRpKzHjzS6KDI5WX_8NvhdH3efXUVPmNU',
-  
-  // 4. #business_updates / Director channel (receives verified business updates)
-  DISCORD_WEBHOOK_DIRECTOR: 'https://discord.com/api/webhooks/1577626280679964704/n0rCC-XvdIAGLNaUmdXkS0XcVR8izhYbwN1_w9kjfiKTYKzBTorjDNjPktw4nYoJqEiL'
+
+  // 4. #business_updates channel in DRT-Avengers-DHK (receives Dhaka verified business updates)
+  DISCORD_WEBHOOK_DIRECTOR: 'https://discord.com/api/webhooks/1577626280679964704/n0rCC-XvdIAGLNaUmdXkS0XcVR8izhYbwN1_w9kjfiKTYKzBTorjDNjPktw4nYoJqEiL',
+
+  // 5. #report_updates channel in Avengers-DRT-CTG (receives Chattogram new visits + verifications)
+  DISCORD_WEBHOOK_REPORT_UPDATES_CTG: 'https://discord.com/api/webhooks/1577432432309833959/7RtPyUugxrv6vwJlfuj-r5NEJ9kWO7eixX-OmiqMOeKutxItGFtYEQhRkbNSKXZzqW7B',
+
+  // 6. #business_updates channel in Avengers-DRT-CTG (receives Chattogram verified business updates)
+  DISCORD_WEBHOOK_BUSINESS_CTG: 'https://discord.com/api/webhooks/1578875354301595768/fJPC6Jbx93hNTZvdh5TRrpvFaUxU00t-T0KbEoSCsPT5t10S9vvom_QNjy1ukx4n2XsV'
 };
 
 /**
@@ -761,10 +767,12 @@ function sendNewVisitDiscordAlert(data) {
   };
 
   const verifyWebhook = isDhaka ? CONFIG.DISCORD_WEBHOOK_VERIFY_DHK : CONFIG.DISCORD_WEBHOOK_VERIFY_CTG;
+  const reportUpdatesWebhook = isDhaka ? CONFIG.DISCORD_WEBHOOK_REPORT_UPDATES : CONFIG.DISCORD_WEBHOOK_REPORT_UPDATES_CTG;
+
   postToDiscordWebhook(verifyWebhook, { embeds: [embed] });
 
-  if (CONFIG.DISCORD_WEBHOOK_REPORT_UPDATES && CONFIG.DISCORD_WEBHOOK_REPORT_UPDATES !== verifyWebhook) {
-    postToDiscordWebhook(CONFIG.DISCORD_WEBHOOK_REPORT_UPDATES, { embeds: [embed] });
+  if (reportUpdatesWebhook && reportUpdatesWebhook !== verifyWebhook) {
+    postToDiscordWebhook(reportUpdatesWebhook, { embeds: [embed] });
   }
 }
 
@@ -792,11 +800,15 @@ function sendVerificationDiscordAlert(data) {
     footer: { text: 'Dhiofur Rahman Travels • Field Visit Verification' }
   };
 
-  if (CONFIG.DISCORD_WEBHOOK_REPORT_UPDATES) {
-    postToDiscordWebhook(CONFIG.DISCORD_WEBHOOK_REPORT_UPDATES, { embeds: [embed] });
+  const isDhaka = data.branch === 'Dhaka Branch';
+  const reportUpdatesWebhook = isDhaka ? CONFIG.DISCORD_WEBHOOK_REPORT_UPDATES : CONFIG.DISCORD_WEBHOOK_REPORT_UPDATES_CTG;
+  const businessUpdateWebhook = isDhaka ? CONFIG.DISCORD_WEBHOOK_DIRECTOR : CONFIG.DISCORD_WEBHOOK_BUSINESS_CTG;
+
+  if (reportUpdatesWebhook) {
+    postToDiscordWebhook(reportUpdatesWebhook, { embeds: [embed] });
   }
-  if (CONFIG.DISCORD_WEBHOOK_DIRECTOR && CONFIG.DISCORD_WEBHOOK_DIRECTOR !== CONFIG.DISCORD_WEBHOOK_REPORT_UPDATES) {
-    postToDiscordWebhook(CONFIG.DISCORD_WEBHOOK_DIRECTOR, { embeds: [embed] });
+  if (businessUpdateWebhook && businessUpdateWebhook !== reportUpdatesWebhook) {
+    postToDiscordWebhook(businessUpdateWebhook, { embeds: [embed] });
   }
 }
 

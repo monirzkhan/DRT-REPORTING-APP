@@ -216,10 +216,30 @@ client.on('interactionCreate', async (interaction) => {
             .join('\n')
         : 'No B2B leads recorded yet.';
 
+      const statusIcon = (s) => {
+        const lower = String(s || '').toLowerCase();
+        if (lower.includes('green')) return '🟢';
+        if (lower.includes('yellow')) return '🟡';
+        return '🔴';
+      };
+
+      const kpiLines = (data.kpiExecutives && data.kpiExecutives.length)
+        ? data.kpiExecutives
+            .slice(0, 10)
+            .map(e => `${statusIcon(e.dailyStatus)} **${e.name}** (${e.branch.replace(' Branch', '')}) — Today: **${e.todayVisits}/3** | MOUs: **${e.monthMous}/8** | Comm: **৳${Number(e.commissionBdt).toLocaleString()}** | KPI: **${e.kpiScore}**`)
+            .join('\n')
+        : execLines;
+
+      const teamLines = (data.kpiTeams && data.kpiTeams.length)
+        ? data.kpiTeams
+            .map(t => `${statusIcon(t.teamStatus)} **${t.team}** — Today: **${t.todayVisits}/5**`)
+            .join(' • ')
+        : 'No team targets configured.';
+
       const titleScope = branchFilter === 'ALL' ? 'Combined (Dhaka + Chattogram)' : branchFilter;
 
       const embed = new EmbedBuilder()
-        .setTitle(`📊 DRT Field Visit Dashboard — ${titleScope}`)
+        .setTitle(`📊 DRT Field Visit & KPI Dashboard — ${titleScope}`)
         .setColor(0xd4af37)
         .addFields(
           { name: 'Total Visits', value: `**${data.totalVisits}**`, inline: true },
@@ -227,12 +247,13 @@ client.on('interactionCreate', async (interaction) => {
           { name: 'Avg Lead Score', value: `⭐ **${data.avgScore} / 10**`, inline: true },
           { name: 'Dhaka Branch', value: `${data.dhakaVisits} visits (${data.dhakaVerified} verified)`, inline: true },
           { name: 'Chattogram Branch', value: `${data.ctgVisits} visits (${data.ctgVerified} verified)`, inline: true },
-          { name: 'B2B Pipeline Value', value: `**${data.b2bCount}** leads • **৳${Number(data.totalDealValue).toLocaleString()}**`, inline: true },
-          { name: '🏆 Top Marketing Executives', value: execLines, inline: false },
+          { name: 'B2B Pipeline / Comm', value: `৳${Number(data.totalDealValue).toLocaleString()} • Comm: **৳${Number(data.totalCommissionBdt || 0).toLocaleString()}**`, inline: true },
+          { name: '👥 Team Daily Quota (Min 5/day)', value: teamLines, inline: false },
+          { name: '🏆 Executive KPI & Commission Leaderboard', value: kpiLines, inline: false },
           { name: '💼 Top Priority B2B Clients', value: b2bLines, inline: false },
           { name: 'Full Interactive Dashboard', value: `[Open Google Sheets Dashboard](${data.sheetUrl})`, inline: false }
         )
-        .setFooter({ text: 'Dhiofur Rahman Travels • Live Dashboard Report' })
+        .setFooter({ text: 'Dhiofur Rahman Travels • Live KPI & Commission Report' })
         .setTimestamp();
 
       await interaction.editReply({ embeds: [embed] });
@@ -243,3 +264,15 @@ client.on('interactionCreate', async (interaction) => {
 });
 
 client.login(DISCORD_TOKEN);
+
+// ============================================================================
+// RENDER WEB SERVICE HEALTH CHECK (Binds to process.env.PORT so Render passes port scan)
+// ============================================================================
+const http = require('http');
+const PORT = process.env.PORT || 3000;
+http.createServer((req, res) => {
+  res.writeHead(200, { 'Content-Type': 'text/plain' });
+  res.end('DRT Discord Bot is running!');
+}).listen(PORT, '0.0.0.0', () => {
+  console.log(`Health-check server listening on port ${PORT}`);
+});
